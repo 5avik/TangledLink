@@ -50,7 +50,7 @@ internal fun emailError(code:String?):Int?=when(code){
     Text(stringResource(R.string.email_code_help))
     OutlinedTextField(code,{code=it.filter{c->c in '0'..'9'}.take(6)},label={Text(stringResource(R.string.email_code))},
      singleLine=true,enabled=!state.busy,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),
-     modifier=Modifier.fillMaxWidth())
+     modifier=Modifier.fillMaxWidth().tvFieldNavigation())
     emailError(state.error)?.let{Text(stringResource(it),color=MaterialTheme.colorScheme.error)}
     Button(onClick={action(MainAction.SubmitEmailCode(code));code=""},enabled=!state.busy&&code.length==6,
      modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.email_verify))}
@@ -71,6 +71,7 @@ internal fun emailError(code:String?):Int?=when(code){
     .verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
     Text(stringResource(R.string.email_bind),style=MaterialTheme.typography.titleLarge)
     OutlinedTextField(address,{address=it},label={Text(stringResource(R.string.email_address))},
+      modifier=Modifier.fillMaxWidth().tvFieldNavigation(),
       singleLine=true,enabled=!busy,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email))
     emailError(error)?.let{Text(stringResource(it),color=MaterialTheme.colorScheme.error)}
     Button(onClick={action(MainAction.BindEmail(address))},enabled=!busy){Text(stringResource(R.string.email_send))}

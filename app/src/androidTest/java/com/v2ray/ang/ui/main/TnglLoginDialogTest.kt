@@ -1,6 +1,10 @@
 package com.v2ray.ang.ui.main
 
+import android.content.res.Configuration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -23,6 +27,23 @@ private fun StaticAuthTheme(content: @androidx.compose.runtime.Composable () -> 
 
 class TnglLoginDialogTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun tvRemoteLeavesLoginAndPasswordFields() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val mode = context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+        org.junit.Assume.assumeTrue(mode == Configuration.UI_MODE_TYPE_TELEVISION)
+        compose.setContent { StaticAuthTheme { TnglLoginDialog(onConfirm = { _, _, _ -> }) } }
+
+        val fields = compose.onAllNodes(hasSetTextAction())
+        val login = fields[0]
+        val password = fields[1]
+        login.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        login.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        password.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onNode(hasText(context.getString(R.string.tngl_login_button)) and hasClickAction() and !hasSetTextAction())
+            .assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        password.assertIsFocused()
+    }
 
     @Test fun registrationIsVisibleAndDisabled() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -56,9 +77,11 @@ class TnglLoginDialogTest {
                 TnglLoginDialog(onConfirm = { id, password, code -> submitted = Triple(id, password, code) })
             }
         }
-        compose.onNodeWithText(context.getString(R.string.auth_id)).performTextInput("example123")
+        compose.onNode(hasText(context.getString(R.string.auth_id)) and hasSetTextAction())
+            .performTextInput("example123")
         compose.onNodeWithText(context.getString(R.string.auth_password)).performTextInput("local-password")
-        compose.onNodeWithText(context.getString(R.string.tngl_login_button)).performScrollTo().performClick()
+        compose.onNode(hasText(context.getString(R.string.tngl_login_button)) and !hasSetTextAction())
+            .performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals("example123", submitted?.first)
             assertEquals("local-password", submitted?.second)

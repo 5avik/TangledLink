@@ -196,7 +196,7 @@ internal fun BottomNavigationBar(selected:String,onSelect:(String)->Unit) {
                 },
                     label={Text(stringResource(labels[i]),maxLines=2,textAlign=androidx.compose.ui.text.style.TextAlign.Center)},colors=NavigationBarItemDefaults.colors(
                         selectedIconColor=MaterialTheme.colorScheme.primary,selectedTextColor=MaterialTheme.colorScheme.primary,
-                        indicatorColor=Color.Transparent),modifier=Modifier.weight(1f))
+                        indicatorColor=Color.Transparent),modifier=Modifier.weight(1f).tvFocusAboveNavigation())
             }
         }
     }

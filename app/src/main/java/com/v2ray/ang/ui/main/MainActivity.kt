@@ -105,17 +105,28 @@ class MainActivity : HelperBaseComponentActivity() {
         }
 
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
-        if (savedInstanceState == null) lifecycleScope.launch {
-            if (mainViewModel.shouldConnectOnLaunch()) {
-                requestServiceStart()
-            }
-        }
+        if (savedInstanceState == null) connectFromEntryPoint(intent, coldStart = true)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleBillingReturn(intent)
+        connectFromEntryPoint(intent, coldStart = false)
+    }
+
+    private fun connectFromEntryPoint(intent: Intent, coldStart: Boolean) {
+        val shortcut = com.v2ray.ang.ui.shortcut.ScStartActivity.consumeStartRequest(intent)
+        if (!coldStart && !shortcut) return
+        lifecycleScope.launch {
+            if (mainViewModel.shouldConnectOnLaunch(shortcut) && !mainViewModel.connectionGate.pending) {
+                try {
+                    requestServiceStart()
+                } catch (_: Exception) {
+                    mainViewModel.connectionRequestFinished()
+                }
+            }
+        }
     }
 
     private fun handleBillingReturn(incoming: Intent?) {

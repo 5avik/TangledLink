@@ -27,7 +27,7 @@ internal fun BillingDialog(state: BillingUiState, onAction: (MainAction) -> Unit
                 if (state.snapshot != null) {
                     if (emailForm) {
                         OutlinedTextField(value = state.email, onValueChange = { onAction(MainAction.BillingEmail(it)) },
-                            enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth().tvFieldNavigation(),
                             label = { Text(stringResource(R.string.billing_email)) },
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                                 keyboardType = androidx.compose.ui.text.input.KeyboardType.Email))
@@ -35,7 +35,7 @@ internal fun BillingDialog(state: BillingUiState, onAction: (MainAction) -> Unit
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedTextField(value = state.promoCode,
                             onValueChange = { onAction(MainAction.BillingPromoCode(it)) },
-                            enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth().tvFieldNavigation(),
                             label = { Text(stringResource(R.string.billing_promo)) },
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                                 capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters,
