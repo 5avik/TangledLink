@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.terminal
 import androidx.compose.foundation.*
+import com.v2ray.ang.ui.main.tvHomeActionFocus
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -42,7 +43,9 @@ import com.v2ray.ang.ui.main.*
  TerminalWindow("vpn.service"){
   Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){AsciiPenguin(state.isRunning)}
   Text(stringResource(if(state.isRunning)R.string.terminal_connected else R.string.terminal_disconnected),fontFamily=TerminalFont)
-  Button({action(MainAction.ToggleService)},Modifier.fillMaxWidth().heightIn(min=48.dp).semantics { contentDescription=accessibleLabel },
+  Button({action(MainAction.ToggleService)},Modifier.fillMaxWidth().heightIn(min=48.dp)
+    .tvHomeActionFocus(androidx.compose.foundation.shape.CircleShape, enabled && !state.isConnecting)
+    .semantics { contentDescription=accessibleLabel },
    enabled=enabled&&!state.isConnecting,
    colors=ButtonDefaults.buttonColors(containerColor=LocalThemeConfig.current.scene.portalPrimary,contentColor=LocalThemeConfig.current.scene.background),
    contentPadding=PaddingValues(12.dp)) {

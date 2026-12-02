@@ -1331,9 +1331,11 @@ class MainViewModel(
         _uiState.update { it.copy(locateTarget = null) }
     }
 
-    internal suspend fun shouldConnectOnLaunch(): Boolean {
+    internal suspend fun shouldConnectOnLaunch(fromShortcut: Boolean = false): Boolean {
         initialPageReady.await()
-        return canConnectOnLaunch(premiumStore.state.first(), uiState.value)
+        val preferences = if (fromShortcut) PremiumPreferences(connectOnLaunch = true)
+            else premiumStore.state.first()
+        return canConnectOnLaunch(preferences, uiState.value)
     }
 
     // ---------- Running state ----------

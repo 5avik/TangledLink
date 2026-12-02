@@ -129,20 +129,24 @@ internal fun PremiumTabNavigation(
     androidx.activity.compose.BackHandler(enabled=route=="account" || route=="serverPicker") {
         if (route=="serverPicker") goBack() else selectTab("more")
     }
-    FloatingNavigationLayout(if(route=="account") "more" else if(route=="serverPicker") "servers" else route,
-        selectTab, terminalConsole=terminalMode && route=="servers") { padding, bottomClearance ->
-        Box(Modifier.fillMaxSize()) {
-            NavHost(nav, startDestination="home",
-                modifier=Modifier.align(Alignment.TopCenter).widthIn(max=840.dp).fillMaxSize()) {
-                (tabs + listOf("account","serverPicker")).forEach { target ->
-                    composable(target) {
-                        CompositionLocalProvider(com.v2ray.ang.ui.compose.LocalMotionVisible provides (target==route)) {
-                            content(target, selectTab, goBack, padding, bottomClearance)
+    val homeAction = remember { androidx.compose.ui.focus.FocusRequester() }
+    val tvHomeAction = if (isTvUi() && route == "home") homeAction else null
+    CompositionLocalProvider(LocalTvHomeAction provides tvHomeAction) {
+        FloatingNavigationLayout(if(route=="account") "more" else if(route=="serverPicker") "servers" else route,
+            selectTab, terminalConsole=terminalMode && route=="servers") { padding, bottomClearance ->
+            Box(Modifier.fillMaxSize()) {
+                NavHost(nav, startDestination="home",
+                    modifier=Modifier.align(Alignment.TopCenter).widthIn(max=840.dp).fillMaxSize()) {
+                    (tabs + listOf("account","serverPicker")).forEach { target ->
+                        composable(target) {
+                            CompositionLocalProvider(com.v2ray.ang.ui.compose.LocalMotionVisible provides (target==route)) {
+                                content(target, selectTab, goBack, padding, bottomClearance)
+                            }
                         }
                     }
                 }
             }
-        }
+    }
     }
 }
 
@@ -245,7 +249,9 @@ private fun HomeControls(
                 style = textStyle, color = scene.onScene, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        ConnectionButton(status, enabled = enabled, diameter = diameter, onClick = connect)
+        Box(Modifier.tvHomeActionFocus(CircleShape, enabled)) {
+            ConnectionButton(status, enabled = enabled, diameter = diameter, onClick = connect)
+        }
         Text(
             stringResource(status.serviceStatusLabel()),
             modifier = Modifier.clearAndSetSemantics {}.background(scene.background.copy(alpha = .85f), RoundedCornerShape(12.dp))
@@ -287,7 +293,7 @@ internal fun ServersScreen(rows: List<ServerRowUiModel>, input: PremiumBrowserIn
             TextButton(onClick=back) { Text(stringResource(R.string.terminal_back)) }
         }
         item { Text(stringResource(R.string.premium_servers),style=MaterialTheme.typography.headlineMedium) }
-        item { OutlinedTextField(query,search,Modifier.fillMaxWidth(),singleLine=true,
+        item { OutlinedTextField(query,search,Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,
             label={Text(stringResource(R.string.premium_search))},shape=RoundedCornerShape(18.dp)) }
         item {
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -376,14 +382,18 @@ internal fun MoreScreen(prefs: PremiumPreferences, navigate:(MainDestination)->U
         item { SettingsItem(stringResource(R.string.premium_language),stringResource(R.string.premium_language_note),{languageDialog=true},icon=R.drawable.ic_translate_24dp) }
         item { SettingsItem(stringResource(R.string.premium_protocol),stringResource(R.string.premium_protocol_note),servers,icon=R.drawable.ic_routing_24dp) }
         item { SettingsItem(stringResource(R.string.premium_split),stringResource(R.string.premium_apps),{navigate(MainDestination.PerAppProxy)}) }
-        item { SettingsItem(stringResource(R.string.premium_about),"TangledLink",{navigate(MainDestination.About)},icon=R.drawable.ic_about_24dp) }
         item { SettingsItem(stringResource(R.string.premium_advanced),stringResource(R.string.premium_advanced_note),{advanced=!advanced}) }
         if (advanced) {
-            MainDestination.entries.filter { it !in setOf(MainDestination.About, MainDestination.PerAppProxy, MainDestination.Themes) }.forEach { destination ->
+            val hiddenDestinations = setOf(
+                MainDestination.Subscriptions, MainDestination.About,
+                MainDestination.PerAppProxy, MainDestination.Themes,
+            )
+            MainDestination.entries.filterNot { it in hiddenDestinations }.forEach { destination ->
                 item(key=destination.name) { SettingsItem(stringResource(destination.labelRes),stringResource(R.string.premium_settings_note),{navigate(destination)},icon=destination.iconRes) }
             }
             item { SettingsItem(stringResource(R.string.premium_restart),stringResource(R.string.premium_restart_note),{action(MainAction.RestartService)},icon=R.drawable.ic_refresh_24dp) }
             item { SettingsItem(stringResource(R.string.premium_sort),stringResource(R.string.premium_auto_note),{action(MainAction.SortByTestResults)}) }
         }
+        item { SettingsItem(stringResource(R.string.premium_about),"TangledLink",{navigate(MainDestination.About)},icon=R.drawable.ic_about_24dp) }
     }
 }

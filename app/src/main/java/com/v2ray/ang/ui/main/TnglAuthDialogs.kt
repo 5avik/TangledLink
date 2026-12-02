@@ -29,7 +29,7 @@ private fun AuthField(value: String, onValueChange: (String) -> Unit, label: Int
     OutlinedTextField(
         value = value, onValueChange = onValueChange,
         label = { Text(stringResource(label)) }, singleLine = true,
-        enabled = !busy, modifier = Modifier.fillMaxWidth(),
+        enabled = !busy, modifier = Modifier.fillMaxWidth().tvFieldNavigation(),
         shape = RoundedCornerShape(16.dp),
         visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else if (label == R.string.email_address) KeyboardType.Email else KeyboardType.Ascii)

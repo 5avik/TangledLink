@@ -28,6 +28,7 @@ class PremiumNavigationTest {
     @get:Rule val compose = createComposeRule()
     private lateinit var inputMode: InputModeManager
     private val sequence = mutableLongStateOf(0)
+    private var connectionClicks = 0
     private val hasServer = mutableStateOf(true)
     private val server = ServerRowUiModel("qa-guid", ProfileItem(configType=EConfigType.VLESS),
         "QA server", "", "", 12, "")
@@ -43,7 +44,7 @@ class PremiumNavigationTest {
                 Box(Modifier.fillMaxSize().testTag("page_$route")) {
                     when (route) {
                         "home" -> HomeScreen(ConnectionStatus.Disconnected, if(hasServer.value) server else null,
-                            {}, {selectTab("servers")}, {selectTab("more")},
+                            { connectionClicks++ }, {selectTab("servers")}, {selectTab("more")},
                             accountLogin="qa-account", contentInsets=padding, bottomPadding=clearance)
                         "more" -> MoreScreen(PremiumPreferences(), {}, {}, {selectTab("servers")},
                             contentInsets=padding, bottomPadding=clearance, account={selectTab("account")})
@@ -120,6 +121,22 @@ class PremiumNavigationTest {
         compose.onNodeWithText(label(R.string.premium_no_server)).performScrollTo().performClick()
         page("servers")
         tab(R.string.premium_home).performClick(); page("home")
+    }
+
+    @Test fun tvRemoteMovesUpFromNavigationAndActivatesVpnButton() {
+        val config = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration
+        org.junit.Assume.assumeTrue(
+            config.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
+                android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+        )
+        compose.setContent { Fixture() }
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        val home = tab(R.string.premium_home)
+        home.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        home.assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNodeWithContentDescription(label(R.string.premium_connect))
+            .assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.runOnIdle { org.junit.Assert.assertEquals(1, connectionClicks) }
     }
 
     @Test fun shortcutsAndHomeTabWorkWithKeyboardAndDpad() {

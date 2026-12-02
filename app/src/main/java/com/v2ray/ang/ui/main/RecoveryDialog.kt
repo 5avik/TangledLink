@@ -114,7 +114,7 @@ internal fun RecoveryDialog(state:RecoveryState,action:(MainAction)->Unit) {
 
 @Composable
 private fun RecoveryField(value:String,change:(String)->Unit,label:Int,enabled:Boolean,type:KeyboardType=KeyboardType.Ascii){
-    OutlinedTextField(value,change,Modifier.fillMaxWidth(),enabled=enabled,singleLine=true,
+    OutlinedTextField(value,change,Modifier.fillMaxWidth().tvFieldNavigation(),enabled=enabled,singleLine=true,
         label={Text(stringResource(label))},keyboardOptions=KeyboardOptions(keyboardType=type),
         visualTransformation=if(type==KeyboardType.Password)PasswordVisualTransformation() else VisualTransformation.None)
 }
