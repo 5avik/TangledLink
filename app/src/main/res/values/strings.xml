@@ -629,6 +629,9 @@
     <string name="billing_create">Create renewal order</string>
     <string name="billing_check">Check status</string>
     <string name="billing_pending">Awaiting payment confirmation from lava.top.</string>
+    <string name="billing_zero_pending">The promo code covered the full amount. Waiting for confirmation from Lava.top.</string>
+    <string name="billing_renewed_until">Subscription renewed until %1$s.</string>
+    <string name="billing_new_order">Start a new order</string>
     <string name="billing_processing">Payment is being processed. Contact the administrator before paying again.</string>
     <string name="billing_paid">Payment confirmed. Subscription renewed.</string>
     <string name="billing_syncing">Renewal accepted. Servers are synchronizing; contact the administrator if access does not resume.</string>

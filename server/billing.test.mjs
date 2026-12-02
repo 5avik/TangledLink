@@ -161,6 +161,11 @@ test('API binds orders to bearer account; only CSRF-authenticated admin confirms
     assert.equal(created.status,200);const order=(await created.json()).order;assert.equal(order.account,'svk');
     const otherState=await fetch(root+'/v1/billing',{headers:{Authorization:'Bearer '+other.token}});
     assert.equal((await otherState.json()).order,null);
+    const selected = root+'/v1/billing/orders/'+order.id;
+    assert.equal((await fetch(selected)).status,401);
+    assert.equal((await fetch(selected,{headers:{Authorization:'Bearer '+other.token}})).status,404);
+    assert.equal((await (await fetch(selected,{headers:bearer})).json()).order.id,order.id);
+
     assert.equal((await fetch(root+'/v1/billing/confirm',{method:'POST',headers:bearer,body:'{}'})).status,404);
     assert.equal((await fetch(adm+'/api/billing/orders')).status,401);
     const html=await (await fetch(adm+'/billing',{headers:basic})).text();

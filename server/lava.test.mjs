@@ -29,7 +29,7 @@ function fixture(plan=LAVA_PLANS[0]) {
       assert.equal(request.paymentMethod,'SBP');
       for (const field of ['successful_return_url','failure_return_url','cancel_return_url'])
         assert.equal(request[field],'https://app.tngl.pro/billing/return');
-      return {ok:true,json:async()=>({id:creations===1?invoiceId:'22222222-2222-4222-8222-222222222222',amountTotal:{currency:'RUB',amount:creationAmount},paymentUrl:'https://pay.lava.top/test'})};
+      return {ok:true,json:async()=>({id:creations===1?invoiceId:'22222222-2222-4222-8222-222222222222',amountTotal:{currency:'RUB',amount:creationAmount},paymentUrl:creationAmount === 0 ? null : 'https://pay.lava.top/test'})};
     }
     return {ok:true,json:async()=>({id:url.split('/').at(-1),type:'ONE_TIME',status,receipt:{amount,currency:'RUB'},buyer:{email}})};
   };
@@ -206,7 +206,7 @@ test('invalid promo format and definite rejection allow correction without ambig
  }finally{f.cleanup();}
 });
 test('client cannot supply a discount and discounted invoices require the exact saved receipt',async()=>{
- for(const quoted of [0,151,100.005]){
+ for(const quoted of [-1,151,100.005]){
   const f=fixture();try{
    f.setCreationAmount(quoted);
    await assert.rejects(f.lava.checkout('svk','month30','buyer@example.com',{promoCode:'SOTKA'}),{code:'lava_invoice_mismatch'});
@@ -227,4 +227,54 @@ test('client cannot supply a discount and discounted invoices require the exact 
 });
 test('periods and prices are fixed server-side',()=>{
  assert.deepEqual(LAVA_PLANS.map(p=>[p.days,p.amountKopecks]),[[30,15000],[90,45000],[180,90000],[360,180000]]);
+});
+
+test('authenticated purchase keys isolate orders, recover retries and preserve independent renewals', async () => {
+  const f = fixture();
+  try {
+    const buy = (purchaseKey, promoCode = '') =>
+      f.lava.checkout('svk', 'month30', 'buyer@example.com', { purchaseKey, promoCode });
+    const firstKey = 'a'.repeat(43), secondKey = 'b'.repeat(43);
+    const [first, repeated] = await Promise.all([buy(firstKey), buy(firstKey)]);
+    const second = await buy(secondKey);
+    assert.equal(first.id, repeated.id);
+    assert.notEqual(first.id, second.id);
+    assert.equal(f.creations, 2);
+    assert.equal(f.billing.latest('svk'), null);
+    await assert.rejects(buy(firstKey, 'OTHER'), { code: 'checkout_changed' });
+    await assert.rejects(f.lava.resume('other', first.id), { code: 'order_not_found' });
+
+    f.setStatus('NEW');
+    assert.equal((await f.lava.cancel(first.id)).status, 'cancelled');
+    assert.equal((await buy(firstKey)).status, 'cancelled');
+    f.restart();
+    f.setStatus('COMPLETED');
+    await f.lava.processPending();
+    assert.equal(f.billing.get(first.id).status, 'paid');
+    assert.equal(f.billing.get(second.id).status, 'paid');
+    assert.equal(f.expiry, 2000000000000 + 60 * 86400000);
+    await buy(firstKey);
+    await f.lava.processPending();
+    assert.equal(f.writes, 2);
+    assert.equal(f.creations, 2);
+  } finally { f.cleanup(); }
+});
+
+test('zero-cost keyed order needs provider confirmation and never has a checkout URL', async () => {
+  const f = fixture();
+  try {
+    f.setCreationAmount(0);
+    f.setAmount(0);
+    f.setStatus('NEW');
+    const order = await f.lava.checkout('svk', 'month30', 'buyer@example.com',
+      { purchaseKey: 'z'.repeat(43), promoCode: 'FREE100' });
+    assert.equal(order.amountKopecks, 0);
+    assert.equal(order.paymentUrl, null);
+    await f.lava.processPending();
+    assert.equal(f.writes, 0);
+    f.setStatus('COMPLETED');
+    await f.lava.processPending();
+    assert.equal(f.billing.get(order.id).status, 'paid');
+    assert.equal(f.writes, 1);
+  } finally { f.cleanup(); }
 });

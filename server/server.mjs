@@ -125,7 +125,7 @@ return createServer(async (req, res) => {
           const state = auth.recoveryState(data.id, data.invite);
           if (!state) {
             if (data.emailCode !== undefined) throw new ApiError(400, 'invalid_email_code');
-            return reply(200, { step: 'code' });
+            throw new ApiError(404, 'recovery_unavailable');
           }
           if (state.mode === 'activate' && data.invite === undefined) return reply(200, { step: 'activate' });
           if (state.mode === 'activate' && !state.inviteValid) throw new ApiError(401, 'invalid_activation');
@@ -173,12 +173,17 @@ return createServer(async (req, res) => {
       if (!membershipStore) throw new ApiError(503,'registration_unavailable');
       return reply(200,await membershipStore.startTrial(session.account));
     }
-    if (req.method === 'GET' && path === '/v1/billing') {
+    if (req.method === 'GET' && (path === '/v1/billing' || path.startsWith('/v1/billing/orders/'))) {
       const session = auth.session(token);
       if (!billingStore) throw new ApiError(503, 'billing_unavailable');
+      const selected = path !== '/v1/billing';
+      const order = selected ? billingStore.get(path.slice('/v1/billing/orders/'.length),'app')
+        : billingStore.latest(session.account);
+      if (selected && (!order || order.account !== session.account)) throw new ApiError(404,'order_not_found');
       return reply(200, { plan: billingStore.plan, instructions: billingStore.instructions,
+        keyedPurchases: Boolean(lavaStore),
         plans: lavaStore ? LAVA_PLANS.map(({offerId, ...p}) => p) : [billingStore.plan],
-        order: lavaStore ? lavaStore.payment(billingStore.latest(session.account)) : billingStore.latest(session.account) });
+        order: lavaStore ? lavaStore.payment(order) : order });
     }
     if (req.method === 'POST' && path === '/v1/billing/orders') {
       const session = auth.session(token);
@@ -187,7 +192,8 @@ return createServer(async (req, res) => {
       const data = await json(req);
       if (lavaStore) return reply(200, {order: data.orderId !== undefined
         ? await lavaStore.resume(session.account, data.orderId)
-        : await lavaStore.checkout(session.account, data.planId, data.email, {promoCode:data.promoCode ?? ''})});
+        : await lavaStore.checkout(session.account, data.planId, data.email, {promoCode:data.promoCode ?? '',purchaseKey:data.purchaseKey})});
+      if (data.purchaseKey !== undefined) throw new ApiError(503,'billing_unavailable');
       if (data.planId !== billingStore.plan.id) throw new ApiError(400, 'invalid_plan');
       return reply(200, { order: await billingStore.create(session.account) });
     }

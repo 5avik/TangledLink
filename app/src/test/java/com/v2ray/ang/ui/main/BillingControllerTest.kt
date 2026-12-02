@@ -36,6 +36,104 @@ class BillingControllerTest {
             return requireNotNull(value.order)
         }
     }
+    @Test fun newPurchaseGetsNewKeyButNetworkRetryKeepsItsKeyAndStatusUsesItsId() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val old = BillingSnapshot(plan, "", pending, keyedPurchases = true)
+        val keys = mutableListOf<String>()
+        val checked = mutableListOf<String>()
+        val gateway = object : BillingGateway {
+            override fun load() = old
+            override fun loadOrder(orderId: String): BillingSnapshot {
+                checked += orderId
+                return old.copy(order = pending.copy(id = orderId))
+            }
+            override fun create(planId: String): BillingOrder = error("Legacy checkout")
+            override fun createNew(planId: String, email: String, promoCode: String, purchaseKey: String): BillingOrder {
+                keys += purchaseKey
+                if (keys.size == 1) throw java.io.IOException()
+                return pending.copy(id = "new-" + keys.size)
+            }
+        }
+        try {
+            val controller = BillingController(scope, Dispatchers.Unconfined, gateway) {}
+            controller.open()
+            assertTrue(controller.uiState.value.canStartNewOrder)
+            controller.startNewOrder()
+            controller.email("buyer@example.org")
+            controller.create()
+            assertNotNull(controller.uiState.value.error)
+            assertTrue(controller.uiState.value.checkoutForm)
+            controller.create()
+            assertEquals(keys[0], keys[1])
+            controller.refresh()
+            assertEquals(listOf("new-2"), checked)
+            controller.startNewOrder()
+            controller.create()
+            assertNotEquals(keys[1], keys[2])
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun zeroOrderContinuesAcrossErrorsAndReopenUntilServerConfirmsRenewal() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val fake = Fake(BillingSnapshot(plan, "", null))
+        val zero = pending.copy(amountKopecks = 0, promoCode = "FREE100", paymentUrl = null)
+        var refreshes = 0
+        val controller = BillingController(scope, Dispatchers.Unconfined, fake) { refreshes++ }
+        val urls = mutableListOf<String>()
+        scope.launch { controller.paymentEvents.collect { urls.add(it) } }
+        try {
+            controller.open()
+            controller.email("buyer@example.com")
+            controller.promoCode(" free100 ")
+            fake.value = fake.value.copy(order = zero)
+            controller.create()
+            controller.create()
+            controller.pay()
+            assertEquals("FREE100", fake.promo)
+            assertEquals(1, fake.created)
+            assertEquals(0, fake.resumed)
+            assertFalse(controller.uiState.value.checkoutForm)
+            assertFalse(controller.uiState.value.canPay)
+            assertTrue(urls.isEmpty())
+            assertEquals(0, refreshes)
+
+            fake.failure = "server_error"
+            controller.refresh()
+            assertEquals(R.string.auth_server_error, controller.uiState.value.error)
+            assertEquals(zero, controller.uiState.value.snapshot?.order)
+            assertEquals(0, refreshes)
+            fake.failure = null
+            controller.close()
+            controller.open()
+            assertEquals(zero, controller.uiState.value.snapshot?.order)
+            assertFalse(controller.uiState.value.checkoutForm)
+            controller.create()
+            assertEquals(1, fake.created)
+
+            val expiry = 1_800_000_000_000L
+            val paid = zero.copy(status = "paid", expiresAt = expiry)
+            fake.value = fake.value.copy(order = paid.copy(pendingSync = true))
+            controller.refresh()
+            assertEquals(0, refreshes)
+            assertFalse(controller.uiState.value.canStartNewOrder)
+            fake.value = fake.value.copy(order = paid)
+            controller.refresh()
+            controller.refresh()
+            controller.close()
+            controller.open()
+            assertEquals(paid, controller.uiState.value.snapshot?.order)
+            assertEquals(expiry, controller.uiState.value.snapshot?.order?.expiresAt)
+            assertEquals(1, refreshes)
+            assertEquals(1, fake.created)
+            assertFalse(controller.uiState.value.checkoutForm)
+            controller.startNewOrder()
+            assertTrue(controller.uiState.value.checkoutForm)
+            assertEquals(1, fake.created)
+        } finally { scope.cancel() }
+    }
+
     @Test fun promoIsOptionalValidatedAndSentToServerWithoutClientSidePricing() {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Unconfined)
         val fake=Fake(BillingSnapshot(plan,"",pending))
@@ -48,8 +146,11 @@ class BillingControllerTest {
                 assertEquals(R.string.billing_invalid_promo,controller.uiState.value.error)
                 assertEquals(0,fake.created)
             }
+            fake.value = fake.value.copy(order = pending.copy(amountKopecks = 10000, promoCode = "SOTKA"))
             controller.promoCode(" sotka ");controller.create()
             assertEquals("SOTKA",fake.promo);assertEquals(1,fake.created)
+            assertEquals(10000, controller.uiState.value.snapshot?.order?.amountKopecks)
+            assertEquals(pending.paymentUrl, controller.paymentUrl())
             fake.failure="invalid_promo";controller.create()
             assertEquals(R.string.billing_invalid_promo,controller.uiState.value.error)
             fake.failure="promo_order_locked";controller.create()

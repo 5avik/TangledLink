@@ -19,10 +19,35 @@ data class BillingUiState(
     val promoCode: String = "",
     val planId: String = "month30",
     val hasCreatedOrder: Boolean = false,
-    val returnSequence: Long = 0
+    val returnSequence: Long = 0,
+    val newOrderRequested: Boolean = false
 ) {
+    val checkoutForm: Boolean
+        get() {
+            val order = snapshot?.order ?: return true
+            if (snapshot.keyedPurchases) return newOrderRequested
+            return if (order.amountKopecks == 0) {
+                order.status == "paid" && !order.pendingSync && newOrderRequested
+            } else {
+                (order.status == "paid" && !order.pendingSync && !hasCreatedOrder) ||
+                    (order.status == "pending" && order.paymentUrl == null)
+            }
+        }
+
+    val canStartNewOrder: Boolean
+        get() = snapshot?.order?.let {
+            !newOrderRequested && (snapshot.keyedPurchases ||
+                (it.amountKopecks == 0 && it.status == "paid" && !it.pendingSync))
+        } == true
+
+    val hasPaymentLink: Boolean
+        get() = snapshot?.order?.let {
+            it.amountKopecks != 0 && it.status == "pending" &&
+                it.paymentUrl?.startsWith("https://") == true
+        } == true
+
     val canPay: Boolean
-        get() = visible && !busy && error == null && snapshot?.order?.status == "pending" && snapshot.order.paymentUrl?.startsWith("https://") == true
+        get() = visible && !busy && error == null && hasPaymentLink
 }
 
 /** Owned by MainViewModel. All server operations run on its IO dispatcher. */
@@ -36,11 +61,14 @@ internal class BillingController(
     val uiState = state.asStateFlow()
     private var job: Job? = null
     private var appliedOrder: String? = null
+    private data class Purchase(val plan: String, val email: String, val promo: String)
+    private var pendingPurchase: Pair<Purchase, String>? = null
     private var generation = 0
     private val payments = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.BUFFERED)
     val paymentEvents = payments.receiveAsFlow()
 
     fun open(planId: String = "month30") {
+        if (state.value.visible && state.value.busy) return
         generation++
         job?.cancel()
         while (payments.tryReceive().isSuccess) { /* Drop cancelled navigation. */ }
@@ -51,9 +79,11 @@ internal class BillingController(
         generation++
         job?.cancel()
         while (payments.tryReceive().isSuccess) { /* Returning must never reopen checkout. */ }
+        val previous = state.value
         state.value = BillingUiState(visible = true, hasCreatedOrder = true,
-            returnSequence = state.value.returnSequence + 1)
-        run(awaitConfirmation = true) { gateway.load() }
+            snapshot = previous.snapshot?.takeIf { it.keyedPurchases },
+            returnSequence = previous.returnSequence + 1)
+        run(awaitConfirmation = true) { loadStatus(previous.snapshot) }
     }
     fun close() {
         generation++
@@ -78,10 +108,21 @@ internal class BillingController(
     fun email(value: String) { if (!state.value.busy) state.update { it.copy(email = value.take(254), error = null) } }
     fun promoCode(value: String) { if (!state.value.busy) state.update { it.copy(promoCode = value.take(36), error = null) } }
     fun selectPlan(value: String) { if (!state.value.busy) state.update { it.copy(planId = value, error = null) } }
-    fun refresh() = run { gateway.load() }
+    private fun loadStatus(snapshot: BillingSnapshot?): BillingSnapshot =
+        snapshot?.order?.takeIf { snapshot.keyedPurchases }?.let { gateway.loadOrder(it.id) } ?: gateway.load()
+
+    fun refresh() {
+        val snapshot = state.value.snapshot
+        run { loadStatus(snapshot) }
+    }
+    fun startNewOrder() {
+        state.update { if (!it.busy && it.canStartNewOrder) it.copy(newOrderRequested = true) else it }
+    }
+
     fun create() {
         val snapshot = state.value.snapshot ?: return
         val value = state.value
+        if (value.busy || ((snapshot.keyedPurchases || snapshot.order?.amountKopecks == 0) && !value.checkoutForm)) return
         val email = value.email.trim()
         if (!Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+").matches(email)) {
             state.update { it.copy(error = R.string.billing_invalid_email) }; return
@@ -93,9 +134,18 @@ internal class BillingController(
         if (promo.isNotEmpty() && !Regex("[A-Z0-9_-]{3,36}").matches(promo)) {
             state.update { it.copy(error = R.string.billing_invalid_promo) }; return
         }
-        run(openPayment = true) { snapshot.copy(order = gateway.create(value.planId, email, promo)) }
+        val purchase = Purchase(value.planId, email, promo)
+        val key = if (snapshot.keyedPurchases) {
+            pendingPurchase?.takeIf { it.first == purchase }?.second ?: java.util.UUID.randomUUID().toString()
+                .also { pendingPurchase = purchase to it }
+        } else null
+        run(openPayment = true, creating = true) {
+            val order = if (key == null) gateway.create(value.planId, email, promo)
+                else gateway.createNew(value.planId, email, promo, key)
+            snapshot.copy(order = order)
+        }
     }
-    private fun run(openPayment: Boolean = false, awaitConfirmation: Boolean = false, operation: () -> BillingSnapshot) {
+    private fun run(openPayment: Boolean = false, awaitConfirmation: Boolean = false, creating: Boolean = false, operation: () -> BillingSnapshot) {
         if (state.value.busy) return
         state.update { it.copy(busy = true, error = null) }
         val currentGeneration = ++generation
@@ -111,9 +161,17 @@ internal class BillingController(
                     result
                 }
                 if (currentGeneration != generation) return@launch
-                state.update { it.copy(snapshot = snapshot, hasCreatedOrder = it.hasCreatedOrder || openPayment) }
-                if (openPayment) snapshot.order?.takeIf { it.status == "pending" }
-                    ?.paymentUrl?.takeIf { it.startsWith("https://") }?.let { payments.trySend(it) }
+                if (creating) pendingPurchase = null
+                state.update {
+                    it.copy(
+                        snapshot = snapshot,
+                        hasCreatedOrder = it.hasCreatedOrder || openPayment,
+                        newOrderRequested = it.newOrderRequested && !openPayment,
+                    )
+                }
+                if (openPayment && state.value.hasPaymentLink) {
+                    snapshot.order?.paymentUrl?.let { payments.trySend(it) }
+                }
                 val paid = snapshot.order?.takeIf { it.status == "paid" && !it.pendingSync }
                 if (paid != null && paid.id != appliedOrder) {
                     appliedOrder = paid.id
@@ -121,6 +179,7 @@ internal class BillingController(
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (e: Exception) {
+                if (currentGeneration != generation) return@launch
                 val error = when ((e as? TnglAuthException)?.errorCode) {
                     "invalid_email" -> R.string.billing_invalid_email
                     "invalid_promo" -> R.string.billing_invalid_promo

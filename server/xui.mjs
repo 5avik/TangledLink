@@ -2,6 +2,13 @@ import { ApiError, validId } from './auth.mjs';
 
 // 3x-ui v3.11.0 uses a global client record identified by email.
 // A client update fans out to all attached inbounds; subId is never a lookup key here.
+// Match 3x-ui 3.12's expiry lifecycle check, including node timestamp rounding.
+export function wasDisabledAtExpiry(client, now = Date.now()) {
+  return !client.enable && client.expiryTime > 1 && client.expiryTime <= now &&
+    Number.isSafeInteger(client.updatedAt) &&
+    client.updatedAt >= Math.floor(client.expiryTime / 1000) * 1000;
+}
+
 export function renewalPayload(client, target) {
   const payload = { ...client, id: client.uuid ?? '', expiryTime: target,
     created_at: client.createdAt, updated_at: client.updatedAt };
@@ -55,14 +62,16 @@ export function createPanel({ url, token, fetcher = fetch }) {
     const data = await getClient(email), c = data.client;
     if (c.id !== recordId || ![expected, target].includes(c.expiryTime))
       throw new ApiError(409, 'panel_client_changed');
-    if (!c.enable) throw new ApiError(409, 'client_disabled');
+    const reactivate = wasDisabledAtExpiry(c);
+    if (!c.enable && !reactivate) throw new ApiError(409, 'client_disabled');
     if (c.totalGB > 0 && data.usedTraffic >= c.totalGB) throw new ApiError(409, 'traffic_depleted');
     // Read current values on every attempt. Do not rotate credentials, reset counters,
     // overwrite subId, or recompute/add another period after an ambiguous timeout.
     const payload = renewalPayload(c, target);
+    if (reactivate) payload.enable = true;
     const result = await request('update/' + encodeURIComponent(email), payload);
     const checked = await getClient(email);
-    if (checked.client.id !== recordId || checked.client.expiryTime !== target)
+    if (checked.client.id !== recordId || checked.client.expiryTime !== target || (reactivate && !checked.client.enable))
       throw new ApiError(503, 'panel_update_not_verified');
     return { pendingSync: result?.pending === true || result?.nodePending === true };
   }
@@ -93,7 +102,8 @@ export function createPanel({ url, token, fetcher = fetch }) {
   }
   async function grant(email, expected, target, recordId, inboundIds) {
     const data = await getClient(email,{allowDetached:true}), c = data.client;
-    if (c.id !== recordId || (!c.enable && !(c.expiryTime===1 && !data.inboundIds.length)) || ![expected,target].includes(c.expiryTime))
+    const newlyProvisioned = c.expiryTime === 1 && !data.inboundIds.length;
+    if (c.id !== recordId || (!c.enable && !newlyProvisioned && !wasDisabledAtExpiry(c)) || ![expected,target].includes(c.expiryTime))
       throw new ApiError(409,'panel_client_changed');
     if (c.totalGB > 0 && data.usedTraffic >= c.totalGB) throw new ApiError(409,'traffic_depleted');
     const update = await request('update/'+encodeURIComponent(email),{...renewalPayload(c,target),enable:true});
@@ -101,7 +111,7 @@ export function createPanel({ url, token, fetcher = fetch }) {
     const attached = missing.length ? await request(encodeURIComponent(email)+'/attach',{inboundIds:missing}) : null;
     const checked = await getClient(email);
     if (checked.client.id !== recordId || checked.client.expiryTime !== target ||
-        inboundIds.some(id=>!checked.inboundIds.includes(id)))
+        !checked.client.enable || inboundIds.some(id=>!checked.inboundIds.includes(id)))
       throw new ApiError(503,'panel_update_not_verified');
     return {pendingSync: update?.pending === true || update?.nodePending === true || attached?.pending === true || attached?.nodePending === true};
   }

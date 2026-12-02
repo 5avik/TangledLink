@@ -110,6 +110,7 @@ sealed interface MainAction {
     data class BeginBilling(val months: Int) : MainAction
     data object DismissBilling : MainAction
     data object CreateBillingOrder : MainAction
+    data object NewBillingOrder : MainAction
     data class BillingEmail(val value: String) : MainAction
     data class BillingPromoCode(val value: String) : MainAction
     data class BillingPlanSelected(val id: String) : MainAction

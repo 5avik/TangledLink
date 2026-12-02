@@ -1,11 +1,12 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 import { ApiError, validId } from './auth.mjs';
+import { wasDisabledAtExpiry } from './xui.mjs';
 
 export const PLAN = Object.freeze({ id: 'month30', amountKopecks: 15000, currency: 'RUB', days: 30 });
 export function renewalTarget(data, now = Date.now(), days = PLAN.days) {
   const c = data.client;
-  if (!c.enable) throw new ApiError(409, 'client_disabled');
+  if (!c.enable && !wasDisabledAtExpiry(c, now)) throw new ApiError(409, 'client_disabled');
   if (c.expiryTime <= 0) throw new ApiError(409, 'client_expiry_requires_review');
   if (c.totalGB > 0 && data.usedTraffic >= c.totalGB) throw new ApiError(409, 'traffic_depleted');
   if (c.reset > 0 || c.resetDay > 0 || c.resetWeekday > 0)
@@ -47,7 +48,18 @@ export function createBilling({ path, panel, instructions, clock = Date.now }) {
       db.exec("UPDATE billing_orders SET source='web' WHERE id IN (SELECT order_id FROM web_checkouts WHERE order_id IS NOT NULL)");
     // Existing APKs have no request key for a new purchase; keep their retry
     // semantics while letting independent website checkouts coexist.
-    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS billing_one_open_app_order ON billing_orders(account) WHERE source='app' AND status<>'paid'");
+    if (!db.prepare('PRAGMA table_info(billing_orders)').all().some(c => c.name === 'cancelled_at')) {
+      db.exec('ALTER TABLE billing_orders ADD COLUMN cancelled_at INTEGER');
+      db.exec('DROP INDEX IF EXISTS billing_one_open_app_order');
+    }
+    if (!db.prepare('PRAGMA table_info(billing_orders)').all().some(c => c.name === 'purchase_key')) {
+      db.exec('ALTER TABLE billing_orders ADD COLUMN purchase_key TEXT');
+      db.exec('ALTER TABLE billing_orders ADD COLUMN purchase_fingerprint TEXT');
+    }
+    const legacyIndex = db.prepare("SELECT sql FROM sqlite_master WHERE name='billing_one_open_app_order'").get();
+    if (legacyIndex && !legacyIndex.sql.includes('purchase_key')) db.exec('DROP INDEX billing_one_open_app_order');
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS billing_one_open_app_order ON billing_orders(account) WHERE source='app' AND status<>'paid' AND cancelled_at IS NULL AND purchase_key IS NULL");
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS billing_app_purchase_key ON billing_orders(account,purchase_key) WHERE source='app' AND purchase_key IS NOT NULL");
     db.exec('COMMIT');
   } catch (error) { db.exec('ROLLBACK'); throw error; }
   const tx = work => {
@@ -62,21 +74,32 @@ export function createBilling({ path, panel, instructions, clock = Date.now }) {
     expiresAt: o.target_expiry, pendingSync: Boolean(o.pending_sync)
   }) : null;
   function latest(account) {
-    return publicOrder(db.prepare("SELECT * FROM billing_orders WHERE account=? AND source='app' ORDER BY created DESC, rowid DESC LIMIT 1").get(account));
+    return publicOrder(db.prepare("SELECT * FROM billing_orders WHERE account=? AND source='app' AND purchase_key IS NULL AND cancelled_at IS NULL ORDER BY created DESC, rowid DESC LIMIT 1").get(account));
   }
-  async function create(account, plan = PLAN, { source = 'app' } = {}) {
+  async function create(account, plan = PLAN, { source = 'app', purchaseKey, fingerprint } = {}) {
     if (!validId(account)) throw new ApiError(400, 'invalid_id');
     if (!['app', 'web'].includes(source)) throw new ApiError(400, 'invalid_order_source');
-    const openApp = () => source === 'app' && db.prepare("SELECT * FROM billing_orders WHERE account=? AND source='app' AND status<>'paid'").get(account);
-    const existing = openApp();
+    if (purchaseKey !== undefined && (source !== 'app' || typeof purchaseKey !== 'string' ||
+      !/^[a-zA-Z0-9_-]{32,64}$/.test(purchaseKey) || typeof fingerprint !== 'string'))
+      throw new ApiError(400, 'invalid_checkout_token');
+    const lookup = () => {
+      if (purchaseKey !== undefined) {
+        const row = db.prepare("SELECT * FROM billing_orders WHERE account=? AND source='app' AND purchase_key=?").get(account, purchaseKey);
+        if (row && row.purchase_fingerprint !== fingerprint) throw new ApiError(409, 'checkout_changed');
+        return row;
+      }
+      return openApp();
+    };
+    const openApp = () => source === 'app' && db.prepare("SELECT * FROM billing_orders WHERE account=? AND source='app' AND status<>'paid' AND cancelled_at IS NULL AND purchase_key IS NULL").get(account);
+    const existing = lookup();
     if (existing) return publicOrder(existing);
     renewalTarget(await panel.getClient(account), clock());
     return tx(() => {
-      const concurrent = openApp();
+      const concurrent = lookup();
       if (concurrent) return publicOrder(concurrent);
       const id = 'TL-' + randomBytes(12).toString('hex').toUpperCase();
-      db.prepare('INSERT INTO billing_orders(id,account,amount,days,created,source) VALUES(?,?,?,?,?,?)')
-        .run(id, account, plan.amountKopecks, plan.days, clock(), source);
+      db.prepare('INSERT INTO billing_orders(id,account,amount,days,created,source,purchase_key,purchase_fingerprint) VALUES(?,?,?,?,?,?,?,?)')
+        .run(id, account, plan.amountKopecks, plan.days, clock(), source, purchaseKey ?? null, fingerprint ?? null);
       return publicOrder(find(id));
     });
   }
@@ -91,7 +114,7 @@ export function createBilling({ path, panel, instructions, clock = Date.now }) {
   const active = new Set();
   function providerInvoice(id) {
     return db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='lava_invoices'").get()
-      ? db.prepare('SELECT invoice_id,last_error FROM lava_invoices WHERE order_id=?').get(id) : null;
+      ? db.prepare('SELECT invoice_id,last_error,state FROM lava_invoices WHERE order_id=?').get(id) : null;
   }
   async function confirm(id, paymentReference = null) {
     const invoice = providerInvoice(id);
@@ -110,6 +133,8 @@ export function createBilling({ path, panel, instructions, clock = Date.now }) {
         const o = find(id);
         if (!o) throw new ApiError(404, 'order_not_found');
         if (o.status === 'paid') return o;
+        if (o.cancelled_at != null && (!paymentReference || (!previous && paymentReference !== 'lava:' + invoice?.invoice_id)))
+          throw new ApiError(409, 'order_cancelled');
         if (o.lock_until > clock()) throw new ApiError(409, 'confirmation_in_progress');
         // An ambiguous write must finish with its saved absolute target before
         // any other purchase can calculate a later target for the same account.
@@ -157,6 +182,20 @@ export function createBilling({ path, panel, instructions, clock = Date.now }) {
       active.delete(id);
     }
   }
+  function cancel(id, expectedInvoice = null) {
+    return tx(() => {
+      const o = find(id);
+      if (!o) throw new ApiError(404, 'order_not_found');
+      if (o.status === 'cancelled') return publicOrder(o);
+      if (o.status !== 'pending' || o.reference != null || o.target_expiry != null || o.lock_until > clock())
+        throw new ApiError(409, 'order_cannot_cancel');
+      const invoice = providerInvoice(id);
+      if (invoice && (invoice.state !== 'ready' || !expectedInvoice || invoice.invoice_id !== expectedInvoice))
+        throw new ApiError(409, 'invoice_requires_review');
+      db.prepare("UPDATE billing_orders SET status='cancelled',cancelled_at=? WHERE id=?").run(clock(), id);
+      return publicOrder(find(id));
+    });
+  }
   async function reset(id) {
     if (providerInvoice(id)) throw new ApiError(409, 'provider_order_cannot_reset');
     if (active.has(id)) throw new ApiError(409, 'confirmation_in_progress');
@@ -167,6 +206,7 @@ export function createBilling({ path, panel, instructions, clock = Date.now }) {
         const o = find(id);
         if (!o) throw new ApiError(404, 'order_not_found');
         if (o.status === 'paid') throw new ApiError(409, 'paid_order_cannot_reset');
+        if (o.cancelled_at != null) throw new ApiError(409, 'order_cancelled');
         if (o.lock_until > clock()) throw new ApiError(409, 'confirmation_in_progress');
         db.prepare('UPDATE billing_orders SET lock_until=? WHERE id=?').run(clock() + 60000, id);
         claimed = true;
@@ -194,7 +234,7 @@ export function createBilling({ path, panel, instructions, clock = Date.now }) {
     }
   }
   return {
-    plan: PLAN, instructions, create, latest, preview, confirm, reset,
+    plan: PLAN, instructions, create, latest, preview, confirm, reset, cancel,
     get: (id, source) => { const row = find(id); return publicOrder(row && (!source || row.source === source) ? row : null); },
     list: () => db.prepare('SELECT * FROM billing_orders ORDER BY created DESC, rowid DESC LIMIT 100').all()
       .map(o => ({ ...publicOrder(o), provider: providerInvoice(o.id) ? 'lava' : null, reference: o.reference, error: o.last_error ?? providerInvoice(o.id)?.last_error })),

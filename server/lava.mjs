@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { ApiError } from './auth.mjs';
 
 export const LAVA_RETURN_URL = 'https://app.tngl.pro/billing/return';
@@ -15,6 +15,16 @@ export const LAVA_PLANS = Object.freeze([
 export const validEmail = v => typeof v === 'string' && v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const money = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(Math.round(v * 100) / 100 - v) < 1e-8 ? Math.round(v * 100) : NaN;
 const uuid = v => typeof v === 'string' && /^[a-f0-9-]{36}$/i.test(v);
+function checkoutUrl(invoice, amount) {
+  // Lava completes a 100% discount without a payment page.
+  if (amount === 0 && !invoice.paymentUrl) return null;
+  let url;
+  try { url = new URL(invoice.paymentUrl); }
+  catch { throw new ApiError(503,'lava_invalid_response'); }
+  if (url.protocol !== 'https:' || url.username || url.password)
+    throw new ApiError(503,'lava_invalid_response');
+  return url.href;
+}
 export function createLava({ path, key, secret, billing, fetcher = fetch }) {
   if (!key || !secret || secret.length < 32 || secret.length > 80) throw new Error('Lava credentials missing or invalid');
   const db = new DatabaseSync(path);
@@ -59,7 +69,7 @@ export function createLava({ path, key, secret, billing, fetcher = fetch }) {
     return order ? {...order, paymentUrl: item?.state === 'ready' && order.status === 'pending' ? item.payment_url : null,
       promoCode:item?.promo_code ?? null, paymentState: item?.state ?? null} : null;
   }
-  async function checkout(account, planId, email, { returnUrl = LAVA_RETURN_URL, orderId, promoCode = '' } = {}) {
+  async function checkout(account, planId, email, { returnUrl = LAVA_RETURN_URL, orderId, promoCode = '', purchaseKey } = {}) {
     if (typeof promoCode !== 'string') throw new ApiError(400,'invalid_promo');
     promoCode = promoCode.trim().toUpperCase();
     if (promoCode && !/^[A-Z0-9_-]{3,36}$/.test(promoCode)) throw new ApiError(400,'invalid_promo');
@@ -68,8 +78,12 @@ export function createLava({ path, key, secret, billing, fetcher = fetch }) {
     email = email.trim().toLowerCase();
     const plan = LAVA_PLANS.find(p => p.id === planId);
     if (!plan) throw new ApiError(400,'invalid_plan');
-    const order = orderId === undefined ? await billing.create(account, plan) : billing.get(orderId, 'web');
+    const fingerprint = createHash('sha256').update(JSON.stringify([planId,email,promoCode])).digest('hex');
+    const order = orderId === undefined
+      ? await billing.create(account, plan, {purchaseKey, fingerprint})
+      : billing.get(orderId, 'web');
     if (!order || order.account !== account) throw new ApiError(404, 'order_not_found');
+    if (purchaseKey !== undefined && order.status !== 'pending') return payment(order);
     if (order.status !== 'pending') throw new ApiError(409,'order_requires_review');
     const existingInvoice = find(order.id);
     if ((existingInvoice ? existingInvoice.offer_id !== plan.offerId : order.amountKopecks !== plan.amountKopecks) || order.days !== plan.days)
@@ -77,11 +91,12 @@ export function createLava({ path, key, secret, billing, fetcher = fetch }) {
     // INSERT OR IGNORE claims creation across processes. An ambiguous network
     // failure never creates another invoice or loses the original mapping.
     const inserted = db.prepare(`INSERT OR IGNORE INTO lava_invoices
-      (order_id,email,offer_id,amount,return_url,promo_code,state) VALUES(?,?,?,?,?,?,'creating')`)
-      .run(order.id,email,plan.offerId,plan.amountKopecks,returnUrl,promoCode || null).changes;
+      (order_id,email,offer_id,amount,return_url,promo_code,state) SELECT ?,?,?,?,?,?,'creating' WHERE EXISTS (SELECT 1 FROM billing_orders WHERE id=? AND status='pending' AND cancelled_at IS NULL)`)
+      .run(order.id,email,plan.offerId,plan.amountKopecks,returnUrl,promoCode || null,order.id).changes;
     if (!inserted) {
       const row = find(order.id);
-      if (row.state !== 'ready') throw new ApiError(409,'invoice_requires_review');
+      if (purchaseKey !== undefined && row?.state === 'creating') return payment(billing.get(order.id));
+      if (row?.state !== 'ready' || billing.get(order.id)?.status !== 'pending') throw new ApiError(409,'invoice_requires_review');
       if ((row.promo_code || '') !== promoCode) throw new ApiError(409,'promo_order_locked');
       return payment(order);
     }
@@ -91,18 +106,17 @@ export function createLava({ path, key, secret, billing, fetcher = fetch }) {
       });
       const amount = money(invoice.amountTotal?.amount);
       if (!uuid(invoice.id) || invoice.amountTotal?.currency !== 'RUB' ||
-          !Number.isSafeInteger(amount) || amount <= 0 || amount > plan.amountKopecks ||
+          !Number.isSafeInteger(amount) || amount < 0 || amount > plan.amountKopecks ||
           (!promoCode && amount !== plan.amountKopecks))
         throw new ApiError(503,'lava_invoice_mismatch');
-      const url = new URL(invoice.paymentUrl);
-      if (url.protocol !== 'https:' || url.username || url.password) throw new ApiError(503,'lava_invalid_response');
+      const paymentUrl = checkoutUrl(invoice, amount);
       db.exec('BEGIN IMMEDIATE');
       try {
         const changed = db.prepare("UPDATE billing_orders SET amount=? WHERE id=? AND status='pending' AND target_expiry IS NULL")
           .run(amount,order.id).changes;
         if (changed !== 1) throw new ApiError(409,'order_requires_review');
         db.prepare("UPDATE lava_invoices SET invoice_id=?,payment_url=?,amount=?,state='ready',payment_method='SBP' WHERE order_id=?")
-          .run(invoice.id,url.href,amount,order.id);
+          .run(invoice.id,paymentUrl,amount,order.id);
         db.exec('COMMIT');
       } catch(e) { db.exec('ROLLBACK'); throw e; }
       return payment(billing.get(order.id));
@@ -115,6 +129,19 @@ export function createLava({ path, key, secret, billing, fetcher = fetch }) {
         .run(e instanceof ApiError ? e.code:'lava_invalid_response',order.id);
       throw e;
     }
+  }
+  async function cancel(orderId) {
+    const row = find(orderId);
+    if (!row) return billing.cancel(orderId);
+    if (billing.get(orderId)?.status === 'cancelled') return billing.cancel(orderId, row.invoice_id);
+    if (row.state !== 'ready' || !row.invoice_id) throw new ApiError(409,'invoice_requires_review');
+    const invoice = await api('/api/v1/invoices/'+row.invoice_id);
+    if (invoice.id !== row.invoice_id || invoice.type !== 'ONE_TIME' ||
+        invoice.receipt?.currency !== 'RUB' || money(invoice.receipt?.amount) !== row.amount ||
+        invoice.buyer?.email !== row.email) throw new ApiError(409,'lava_payment_mismatch');
+    if (!['NEW','FAILED'].includes(invoice.status)) throw new ApiError(409,'order_cannot_cancel');
+    // Keep monitoring the original invoice in case a previously opened link is used.
+    return billing.cancel(orderId, row.invoice_id);
   }
   async function resume(account, orderId, { source = 'app' } = {}) {
     const order = billing.get(orderId, source);
@@ -156,14 +183,12 @@ export function createLava({ path, key, secret, billing, fetcher = fetch }) {
         email:row.email,offerId:row.offer_id,currency:'RUB',periodicity:'ONE_TIME',
         buyerLanguage:'RU',paymentProvider:'PAY2ME',paymentMethod:'SBP',...(row.promo_code ? {promoCode:row.promo_code} : {}),...returnUrls(row.return_url || LAVA_RETURN_URL)
       });
-      const url = new URL(invoice.paymentUrl);
-      if (!uuid(invoice.id) || invoice.id === row.invoice_id || url.protocol !== 'https:' ||
-          url.username || url.password || invoice.amountTotal?.currency !== 'RUB' ||
+      if (!uuid(invoice.id) || invoice.id === row.invoice_id || invoice.amountTotal?.currency !== 'RUB' ||
           money(invoice.amountTotal?.amount) !== row.amount)
         throw new ApiError(503,'lava_invoice_mismatch');
       db.prepare(`UPDATE lava_invoices SET invoice_id=?,payment_url=?,state='ready',
         payment_method='SBP',last_error=NULL,checked=0,received=0 WHERE order_id=?`)
-        .run(invoice.id,url.href,order.id);
+        .run(invoice.id,checkoutUrl(invoice, row.amount),order.id);
       return payment(billing.get(order.id));
     } catch(e) {
       // A timeout might have created a real invoice; never POST again blindly.
@@ -250,5 +275,5 @@ export function createLava({ path, key, secret, billing, fetcher = fetch }) {
     }
     return result;
   }
-  return {checkout,resume,payment,authenticate,receive,processPending,upgradeLegacy,close:()=>{if(db.isOpen)db.close();}};
+  return {checkout,resume,cancel,payment,authenticate,receive,processPending,upgradeLegacy,close:()=>{if(db.isOpen)db.close();}};
 }

@@ -14,8 +14,7 @@ import com.v2ray.ang.ui.compose.BrandButton
 @Composable
 internal fun BillingDialog(state: BillingUiState, onAction: (MainAction) -> Unit) {
     val order=state.snapshot?.order
-    val emailForm=order == null || (order.status == "paid" && !state.hasCreatedOrder) ||
-        (order.status == "pending" && order.paymentUrl == null)
+    val emailForm = state.checkoutForm
     AlertDialog(
         onDismissRequest = { onAction(MainAction.DismissBilling) },
         title = { Text(stringResource(R.string.renew_subscription),
@@ -56,9 +55,24 @@ internal fun BillingDialog(state: BillingUiState, onAction: (MainAction) -> Unit
                             order?.status == "paid" && order.pendingSync -> R.string.billing_syncing
                             order?.status == "paid" -> R.string.billing_paid
                             order?.status == "applying" || order?.status == "retry" -> R.string.billing_processing
+                            order?.amountKopecks == 0 -> R.string.billing_zero_pending
                             else -> R.string.billing_pending
                         }))
-                        if(order?.status == "pending") {
+                        if (order?.status == "paid" && !order.pendingSync) {
+                            order.expiresAt?.takeIf { it > 0 }?.let { expiry ->
+                                val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+                                    ?: java.util.Locale.ROOT
+                                val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale)
+                                    .format(java.util.Date(expiry))
+                                Text(stringResource(R.string.billing_renewed_until, date))
+                            }
+                        }
+                        if (state.canStartNewOrder) {
+                            TextButton(enabled = !state.busy, onClick = { onAction(MainAction.NewBillingOrder) }) {
+                                Text(stringResource(R.string.billing_new_order))
+                            }
+                        }
+                        if (state.hasPaymentLink) {
                             BrandButton(onClick = { onAction(MainAction.OpenBillingPayment) },
                                 enabled = state.canPay, modifier = Modifier.fillMaxWidth()) {
                                 Text(stringResource(R.string.billing_pay))

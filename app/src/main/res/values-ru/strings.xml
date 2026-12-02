@@ -632,6 +632,9 @@
     <string name="billing_create">Создать заказ на продление</string>
     <string name="billing_check">Проверить статус</string>
     <string name="billing_pending">Ожидается подтверждение оплаты от lava.top.</string>
+    <string name="billing_zero_pending">Промокод покрыл всю сумму. Ждём подтверждения от Lava.top.</string>
+    <string name="billing_renewed_until">Подписка продлена до %1$s.</string>
+    <string name="billing_new_order">Оформить новый заказ</string>
     <string name="billing_processing">Платёж обрабатывается. Перед повторной оплатой свяжитесь с администратором.</string>
     <string name="billing_paid">Оплата подтверждена. Подписка продлена.</string>
     <string name="billing_syncing">Продление принято. Серверы синхронизируются; если доступ не восстановился, обратитесь к администратору.</string>

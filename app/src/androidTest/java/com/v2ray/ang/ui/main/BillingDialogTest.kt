@@ -56,6 +56,34 @@ class BillingDialogTest {
         compose.onNodeWithText(context.getString(R.string.billing_check)).performClick()
         compose.runOnIdle {assertEquals(MainAction.RefreshBilling,action)}
     }
+    @Test fun zeroOrderJsonShowsConfirmationWithoutPaymentAndThenShowsRenewal() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val pending = TnglBillingClient.order(org.json.JSONObject(
+            """{"id":"TL-free","account":"qa","status":"pending","pendingSync":false,"amountKopecks":0,"paymentUrl":null,"expiresAt":null,"promoCode":"FREE100"}"""
+        ))
+        assertEquals(0, pending.amountKopecks)
+        assertEquals(null, pending.paymentUrl)
+        val state = mutableStateOf(BillingUiState(visible = true, snapshot = BillingSnapshot(plan, "", pending)))
+        var action: MainAction? = null
+        compose.setContent { MaterialTheme { BillingDialog(state.value) { action = it } } }
+        compose.onNodeWithText(context.getString(R.string.billing_zero_pending)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.billing_pay)).assertDoesNotExist()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        compose.onNodeWithText(context.getString(R.string.billing_check)).performClick()
+        compose.runOnIdle {
+            assertEquals(MainAction.RefreshBilling, action)
+            state.value = state.value.copy(snapshot = BillingSnapshot(plan, "",
+                pending.copy(status = "paid", expiresAt = 1_800_000_000_000L)))
+        }
+        compose.onNodeWithText(context.getString(R.string.billing_paid)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.billing_zero_pending)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.billing_new_order)).assertExists()
+        val locale = context.resources.configuration.locales[0]
+        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale)
+            .format(java.util.Date(1_800_000_000_000L))
+        compose.onNodeWithText(context.getString(R.string.billing_renewed_until, date)).assertExists()
+    }
+
     @Test fun loadingAndFailureDoNotEnableSubmission() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val state=mutableStateOf(BillingUiState(visible=true,busy=true,

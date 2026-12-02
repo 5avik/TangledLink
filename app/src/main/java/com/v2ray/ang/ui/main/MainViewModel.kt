@@ -446,6 +446,7 @@ class MainViewModel(
             MainAction.ShowBilling -> billing.open("month" + premiumState.value.months * 30)
             MainAction.DismissBilling -> billing.close()
             MainAction.CreateBillingOrder -> billing.create()
+            MainAction.NewBillingOrder -> billing.startNewOrder()
             MainAction.RefreshBilling -> billing.refresh()
             MainAction.OpenBillingPayment -> billing.pay()
 
