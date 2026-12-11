@@ -120,7 +120,7 @@ internal fun TrafficChart(samples:List<Float>,download:String?,upload:String?,du
 }
 
 @Composable
-internal fun SubscriptionCard() {
+internal fun SubscriptionCard(details: @Composable ColumnScope.() -> Unit) {
     val accent=MaterialTheme.colorScheme.primary
     val animate = com.v2ray.ang.ui.compose.sceneMotionAllowed()
     val shimmer = if (animate) {
@@ -140,8 +140,13 @@ internal fun SubscriptionCard() {
                 }
                 drawPath(ribbon,accent.copy(alpha=.09f),style=Stroke(28.dp.toPx()))
             }
-            Text(stringResource(R.string.premium_pro),Modifier.padding(24.dp),
-                style=MaterialTheme.typography.headlineSmall)
+            Column(
+                Modifier.fillMaxWidth().padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
+                details()
+            }
         }
     }
 }

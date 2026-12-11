@@ -79,8 +79,8 @@ class TerminalNavigationTest {
                             "servers", "serverPicker" -> if(terminal && route=="servers")
                                 TerminalToolsScreen(state,handler,dispatch,padding,bottom)
                             else ServersScreen(listOf(server),PremiumBrowserInput(),
-                                PremiumBrowserState(rows=listOf(server)),false,{},{},server.guid,
-                                emptySet(),{},{},{},{},padding,bottom,if(route=="serverPicker") back else null)
+                                PremiumBrowserState(rows=listOf(server)),false,{},server.guid,
+                                emptySet(),{},{},{},{},{},padding,bottom,if(route=="serverPicker") back else null)
                             "more" -> MoreScreen(PremiumPreferences(),{},dispatch,openServers,padding,bottom)
                             "subscription" -> SubscriptionScreen(null,1,{},contentInsets=padding,bottomPadding=bottom)
                         }

@@ -53,10 +53,11 @@ internal fun PremiumShell(vm: MainViewModel, action: (MainAction)->Unit, navigat
                 else if (state.accountAccess.managed && !state.accountAccess.subscribed)
                     RegistrationAccessScreen(state, action, padding, bottomClearance)
                 else ServersScreen(group.rows, browserInput, browser, loading,
-                    {action(MainAction.SearchPremiumServers(it))}, {action(MainAction.FilterPremiumServers(it))},
+                    {action(MainAction.FilterPremiumServers(it))},
                     state.selectedGuid, prefs.favorites, {action(MainAction.SelectServer(it))},
                     {action(MainAction.ToggleFavorite(it))}, {action(MainAction.TestAllServers)},
-                    {action(MainAction.UpdateSubscriptions)}, contentInsets=padding, bottomPadding=bottomClearance,
+                    {action(MainAction.UpdateSubscriptions)}, measureReal={action(MainAction.TestRealAllServers)},
+                    contentInsets=padding, bottomPadding=bottomClearance,
                     back=if(route=="serverPicker") goBack else null)
                 "subscription" -> SubscriptionScreen(
                     state.groups.firstOrNull { it.id==state.selectedGroupId }?.usageInfo,
@@ -283,9 +284,8 @@ private fun HomeTraffic(traffic: TrafficUiState, compact: Boolean) {
 }
 
 @Composable
-internal fun ServersScreen(rows: List<ServerRowUiModel>, input: PremiumBrowserInput, browser: PremiumBrowserState, loading: Boolean, search:(String)->Unit, setFilter:(Int)->Unit, selected: String?, favorites: Set<String>,
-                          select:(String)->Unit, favorite:(String)->Unit, measure:()->Unit, refresh:()->Unit, contentInsets:PaddingValues=PaddingValues(0.dp), bottomPadding:Dp=0.dp, back:(()->Unit)?=null) {
-    val query=input.query
+internal fun ServersScreen(rows: List<ServerRowUiModel>, input: PremiumBrowserInput, browser: PremiumBrowserState, loading: Boolean, setFilter:(Int)->Unit, selected: String?, favorites: Set<String>,
+                          select:(String)->Unit, favorite:(String)->Unit, measureTcp:()->Unit, refresh:()->Unit, measureReal:()->Unit, contentInsets:PaddingValues=PaddingValues(0.dp), bottomPadding:Dp=0.dp, back:(()->Unit)?=null) {
     val filter=input.filter
     val filtered=browser.rows
     LazyColumn(Modifier.fillMaxSize(), contentPadding=floatingContentPadding(contentInsets,bottomPadding,20.dp,20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -293,21 +293,36 @@ internal fun ServersScreen(rows: List<ServerRowUiModel>, input: PremiumBrowserIn
             TextButton(onClick=back) { Text(stringResource(R.string.terminal_back)) }
         }
         item { Text(stringResource(R.string.premium_servers),style=MaterialTheme.typography.headlineMedium) }
-        item { OutlinedTextField(query,search,Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,
-            label={Text(stringResource(R.string.premium_search))},shape=RoundedCornerShape(18.dp)) }
         item {
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                listOf(R.string.premium_all,R.string.premium_favorites,R.string.premium_fast).forEachIndexed { i,label ->
+                listOf(R.string.premium_all,R.string.premium_favorites).forEachIndexed { i,label ->
                     FilterChip(filter==i,{setFilter(i)},label={Text(stringResource(label))})
                 }
             }
         }
-        item {
-            val best=rows.filter { it.testDelayMillis>0 }.minByOrNull { it.testDelayMillis }
-            SettingsItem(stringResource(R.string.premium_auto),stringResource(R.string.premium_auto_note),
-                {best?.let {select(it.guid)}},enabled=best!=null)
+        item(key = "latency") {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.premium_latency), style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = measureReal, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.premium_latency_real))
+                        }
+                        OutlinedButton(onClick = measureTcp, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.premium_latency_tcp))
+                        }
+                    }
+                }
+            }
         }
-        item { Row { TextButton(onClick=measure){Text(stringResource(R.string.premium_measure))}; TextButton(onClick=refresh){Text(stringResource(R.string.premium_refresh))} } }
+        item(key = "refresh_subscription") {
+            TextButton(onClick = refresh) { Text(stringResource(R.string.premium_refresh)) }
+        }
         if(loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if(filtered.isEmpty() && !loading) item { Text(stringResource(if(rows.isEmpty())R.string.premium_empty else R.string.premium_no_results),color=MaterialTheme.colorScheme.onSurfaceVariant) }
         items(filtered,key={it.guid}) { row ->
@@ -321,8 +336,7 @@ internal fun SubscriptionScreen(info: com.v2ray.ang.dto.entities.SubscriptionUsa
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.ROOT
     LazyColumn(Modifier.fillMaxSize(),contentPadding=floatingContentPadding(contentInsets,bottomPadding,24.dp,24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         item { Text(stringResource(R.string.premium_subscription),style=MaterialTheme.typography.headlineMedium) }
-        item { SubscriptionCard() }
-        item {
+        item { SubscriptionCard {
             if(info==null) Text(stringResource(R.string.premium_unknown_subscription),color=MaterialTheme.colorScheme.onSurfaceVariant)
             else {
                 val expiry=info.expire*1000L
@@ -334,7 +348,7 @@ internal fun SubscriptionScreen(info: com.v2ray.ang.dto.entities.SubscriptionUsa
                 if(expiry>0) Text(stringResource(R.string.premium_expiry,SimpleDateFormat("dd.MM.yyyy",locale).format(java.util.Date(expiry)),
                     ((expiry-System.currentTimeMillis()).coerceAtLeast(0)/86400000).toInt()),color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        }
+        } }
         listOf(1,3,6,12).forEach { month -> item(key=month) {
             Surface(onClick={select(month)},shape=RoundedCornerShape(20.dp),
                 modifier=Modifier.semantics { role=Role.RadioButton; selected=months==month },

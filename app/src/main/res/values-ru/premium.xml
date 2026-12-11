@@ -29,6 +29,9 @@
     <string name="premium_empty">Серверов пока нет</string>
     <string name="premium_no_results">Ничего не найдено</string>
     <string name="premium_refresh">Обновить подписку</string>
+    <string name="premium_latency">Задержка</string>
+    <string name="premium_latency_real">Реальная</string>
+    <string name="premium_latency_tcp">По TCP</string>
     <string name="premium_measure">Измерить задержку</string>
     <string name="premium_plan">%1$d мес.</string>
     <string name="premium_price">%1$d ₽</string>
