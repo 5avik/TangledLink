@@ -1,0 +1,29 @@
+<resources>
+    <string name="next_connection">Connection</string>
+    <string name="next_connected">Connected</string>
+    <string name="next_connecting">Connecting…</string>
+    <string name="next_disconnected">Disconnected</string>
+    <string name="next_disconnecting">Disconnecting…</string>
+    <string name="next_connection_error">Connection failed</string>
+    <string name="next_choose_server">Choose a server</string>
+    <string name="next_received">↓ Received</string>
+    <string name="next_sent">↑ Sent</string>
+    <string name="next_disconnect_to_measure">Disconnect the VPN and run the test again to measure each server separately.</string>
+    <string name="next_notices">Notifications</string>
+    <string name="next_notices_unread">Notifications, unread messages</string>
+    <string name="next_notice_settings">System notifications</string>
+    <string name="next_vpn_core">VPN and Xray</string>
+    <string name="next_notice_error">Could not refresh notifications</string>
+    <string name="next_notice_empty">No notifications yet</string>
+    <string name="next_subscription_usage">Used %1$s · Limit %2$s</string>
+    <string name="next_unlimited">Unlimited</string>
+    <string name="next_appearance">Appearance</string>
+    <string name="next_system">System</string>
+    <string name="next_light">Light</string>
+    <string name="next_dark">Dark</string>
+    <string name="next_animations">Animations</string>
+    <string name="next_settings_error">Could not save setting</string>
+    <string name="next_vpn_traffic">%1$s · ↓ %2$s · ↑ %3$s</string>
+    <string name="next_geo_invalid">Check the GeoIP or GeoSite category against the installed files.</string>
+    <string name="next_restore_geo">Restore bundled geo files</string>
+</resources>

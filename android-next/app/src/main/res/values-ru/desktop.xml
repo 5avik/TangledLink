@@ -1,0 +1,29 @@
+<resources>
+    <string name="next_connection">Подключение</string>
+    <string name="next_connected">Подключено</string>
+    <string name="next_connecting">Подключение…</string>
+    <string name="next_disconnected">Отключено</string>
+    <string name="next_disconnecting">Отключение…</string>
+    <string name="next_connection_error">Ошибка подключения</string>
+    <string name="next_choose_server">Выбрать сервер</string>
+    <string name="next_received">↓ Получено</string>
+    <string name="next_sent">↑ Отправлено</string>
+    <string name="next_disconnect_to_measure">Отключите VPN и запустите замер ещё раз, чтобы проверить каждый сервер отдельно.</string>
+    <string name="next_notices">Уведомления</string>
+    <string name="next_notices_unread">Уведомления, есть непрочитанные</string>
+    <string name="next_notice_settings">Системные уведомления</string>
+    <string name="next_vpn_core">VPN и Xray</string>
+    <string name="next_notice_error">Не удалось обновить уведомления</string>
+    <string name="next_notice_empty">Уведомлений пока нет</string>
+    <string name="next_subscription_usage">Использовано %1$s · Лимит %2$s</string>
+    <string name="next_unlimited">Без лимита</string>
+    <string name="next_appearance">Интерфейс</string>
+    <string name="next_system">Системная</string>
+    <string name="next_light">Светлая</string>
+    <string name="next_dark">Тёмная</string>
+    <string name="next_animations">Анимации</string>
+    <string name="next_settings_error">Не удалось сохранить настройку</string>
+    <string name="next_vpn_traffic">%1$s · ↓ %2$s · ↑ %3$s</string>
+    <string name="next_geo_invalid">Проверьте, есть ли категория GeoIP или GeoSite в установленных файлах.</string>
+    <string name="next_restore_geo">Восстановить исходные геофайлы</string>
+</resources>

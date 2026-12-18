@@ -1,0 +1,122 @@
+package com.v2ray.ang.ui.main
+import com.v2ray.ang.ui.compose.mintFrame
+import androidx.compose.ui.Modifier
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.ui.res.stringResource
+import com.v2ray.ang.R
+import com.v2ray.ang.ui.compose.DeleteConfirmDialog
+
+data class ServerDeleteTarget(
+    val guid: String,
+    val profileName: String,
+) {
+    companion object {
+        val Saver = listSaver<ServerDeleteTarget?, String>(
+            save = { target -> target?.let { listOf(it.guid, it.profileName) }.orEmpty() },
+            restore = { ServerDeleteTarget(it[0], it[1]) },
+        )
+    }
+}
+
+@Composable
+fun MainDialogs(
+    showDelAllConfirm: Boolean,
+    onDismissDelAll: () -> Unit,
+    onConfirmDelAll: () -> Unit,
+    showDelDuplicateConfirm: Boolean,
+    onDismissDelDuplicate: () -> Unit,
+    onConfirmDelDuplicate: () -> Unit,
+    showDelInvalidConfirm: Boolean,
+    onDismissDelInvalid: () -> Unit,
+    onConfirmDelInvalid: () -> Unit,
+    showRemoveConfirm: ServerDeleteTarget?,
+    onDismissRemove: () -> Unit,
+    onConfirmRemove: (String) -> Unit,
+) {
+    if (showDelAllConfirm) {
+        DeleteConfirmDialog(
+            message = stringResource(R.string.confirm_delete_visible_profiles),
+            onConfirm = onConfirmDelAll,
+            onDismiss = onDismissDelAll
+        )
+    }
+    if (showDelDuplicateConfirm) {
+        DeleteConfirmDialog(
+            message = stringResource(R.string.confirm_delete_duplicate_profiles),
+            onConfirm = onConfirmDelDuplicate,
+            onDismiss = onDismissDelDuplicate
+        )
+    }
+    if (showDelInvalidConfirm) {
+        DeleteConfirmDialog(
+            message = stringResource(R.string.confirm_delete_invalid_profiles),
+            onConfirm = onConfirmDelInvalid,
+            onDismiss = onDismissDelInvalid
+        )
+    }
+    showRemoveConfirm?.let { target ->
+        DeleteConfirmDialog(
+            message = stringResource(R.string.confirm_delete_profile),
+            itemName = target.profileName,
+            onConfirm = { onConfirmRemove(target.guid) },
+            onDismiss = onDismissRemove
+        )
+    }
+}
+
+@Composable
+fun TnglUpdateDialog(
+    updateResult: com.v2ray.ang.dto.CheckUpdateResult,
+    onConfirmUpdate: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        modifier = Modifier.mintFrame(),
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.tngl_update_dialog_title, updateResult.latestVersion.orEmpty()),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+            )
+        },
+        text = {
+            Column {
+                if (!updateResult.releaseNotes.isNullOrBlank()) {
+                    Text(
+                        text = updateResult.releaseNotes,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.tngl_update_dialog_message),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    updateResult.downloadUrl?.let { url -> onConfirmUpdate(url) }
+                    onDismiss()
+                }
+            ) {
+                Text(stringResource(R.string.tngl_update_btn_update))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.tngl_update_btn_later))
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surface
+    )
+}

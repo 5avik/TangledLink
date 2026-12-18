@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Desktop icon.png: 63×50 mark with 13-unit strokes and a 4-unit optical offset. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp" android:height="96dp"
+    android:viewportWidth="80" android:viewportHeight="80">
+    <path android:fillColor="#172B2C" android:pathData="M8.5,19H71.5V32H46.5V69H33.5V32H8.5Z" />
+</vector>
