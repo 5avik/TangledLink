@@ -3,11 +3,11 @@
 Gradle prepares and verifies AndroidLibXrayLite during project configuration, before Android Studio sync resolves dependencies.
 No manual AAR download is required on a fresh checkout.
 
-Pinned release: [2dust/AndroidLibXrayLite v26.11.9](https://github.com/2dust/AndroidLibXrayLite/releases/tag/v26.11.9).
-SHA-256: `cdfef146218233a31a8b52c8b1016557730d3b63fc121d4c84cacea50e669155`
+Pinned release: [2dust/AndroidLibXrayLite v26.12.22](https://github.com/2dust/AndroidLibXrayLite/releases/tag/v26.12.22).
+SHA-256: `6dd2e2a0d7a07713790b96109020667594db920153c5a0e924a7dbfa166330e0`
 
 During configuration, Gradle verifies the SHA-256 and stores the AAR in
-`.gradle/native-core/v26.11.9/libv2ray.aar` at the project root, outside build directories.
+`.gradle/native-core/v26.12.22/libv2ray.aar` at the project root, outside build directories.
 The AAR is available to IDE sync and the compile/runtime classpaths without running a producer task.
 The `provisionNativeCore` task remains available as an explicit setup command for scripts and CI;
 preparation happens during configuration even when invoking that task.
